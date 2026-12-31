@@ -5,6 +5,67 @@ const PORT = Number(process.env.PORT || 4179);
 const GARMIN = 'https://personal.connectapi.garmin.com';
 let apiKey = '';
 let accessToken = '';
+let openAiKey = String(process.env.OPENAI_API_KEY || '').trim();
+let openAiKeyState = openAiKey ? 'unvalidated' : 'missing';
+let openAiKeyMessage = '';
+let openAiModels = [];
+let openAiModel = '';
+const DEFAULT_OPENAI_MODEL = 'gpt-6.3-astra';
+
+async function fetchOpenAiModels(key) {
+  const ids = [];
+  let cursor = '';
+  for (let page = 0; page < 20; page += 1) {
+    const endpoint = new URL('https://api.openai.com/v1/models');
+    endpoint.searchParams.set('limit', '100');
+    if (cursor) endpoint.searchParams.set('after', cursor);
+    const response = await fetch(endpoint, { headers: { Authorization: `Bearer ${key}` } });
+    if (!response.ok) return { ok: false, status: response.status };
+    const catalog = await response.json();
+    ids.push(...(catalog.data || []).map((item) => item.id).filter((id) => typeof id === 'string'));
+    if (!catalog.has_more || !catalog.last_id || catalog.last_id === cursor) break;
+    cursor = catalog.last_id;
+  }
+  return { ok: true, models: [...new Set(ids)] };
+}
+
+async function validateOpenAiKey(key) {
+  if (!key) {
+    openAiKey = '';
+    openAiKeyState = 'missing';
+    openAiKeyMessage = '';
+    openAiModels = [];
+    openAiModel = '';
+    return { state: openAiKeyState, message: openAiKeyMessage };
+  }
+  openAiKey = key;
+  openAiKeyState = 'checking';
+  try {
+    const catalog = await fetchOpenAiModels(key);
+    if (catalog.ok) {
+      openAiModels = catalog.models;
+      openAiKeyState = 'valid';
+      openAiKeyMessage = '';
+      if (!openAiModels.includes(openAiModel)) openAiModel = openAiModels.includes(DEFAULT_OPENAI_MODEL) ? DEFAULT_OPENAI_MODEL : '';
+    } else if (catalog.status === 401 || catalog.status === 403) {
+      openAiKeyState = 'invalid';
+      openAiKeyMessage = 'OpenAI rejected this API key. Check it and try again.';
+      openAiModels = [];
+      openAiModel = '';
+    } else {
+      openAiKeyState = 'unavailable';
+      openAiKeyMessage = `OpenAI could not validate the key right now (HTTP ${catalog.status}). Try again.`;
+      openAiModels = [];
+      openAiModel = '';
+    }
+  } catch {
+    openAiKeyState = 'unavailable';
+    openAiKeyMessage = 'Could not reach OpenAI to validate the key. Check your connection and try again.';
+    openAiModels = [];
+    openAiModel = '';
+  }
+  return { state: openAiKeyState, message: openAiKeyMessage };
+}
 
 const allowedRoots = [
   '/activity-service/', '/activitylist-service/', '/biometric-service/',
@@ -65,12 +126,50 @@ const server = http.createServer(async (req, res) => {
       accessToken = '';
       return send(res, 200, { connected: false });
     }
+    if (req.method === 'GET' && url.pathname === '/api/coach/status') {
+      if (openAiKeyState === 'unvalidated') await validateOpenAiKey(openAiKey);
+      return send(res, 200, {
+        state: openAiKeyState,
+        message: openAiKeyMessage,
+        models: openAiKeyState === 'valid' ? openAiModels : [],
+        model: openAiKeyState === 'valid' ? (openAiModel || null) : null,
+        defaultModel: openAiKeyState === 'valid' && openAiModels.includes(DEFAULT_OPENAI_MODEL) ? DEFAULT_OPENAI_MODEL : null,
+      });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/coach/settings') {
+      const payload = await readJson(req);
+      const suppliedKey = String(payload.apiKey || '').trim();
+      const status = await validateOpenAiKey(suppliedKey);
+      return send(res, 200, {
+        ...status,
+        models: openAiKeyState === 'valid' ? openAiModels : [],
+        model: openAiKeyState === 'valid' ? (openAiModel || null) : null,
+        defaultModel: openAiKeyState === 'valid' && openAiModels.includes(DEFAULT_OPENAI_MODEL) ? DEFAULT_OPENAI_MODEL : null,
+      });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/coach/model') {
+      if (openAiKeyState !== 'valid') return send(res, 409, { error: 'Validate an OpenAI API key before choosing a model.' });
+      const payload = await readJson(req);
+      const selectedModel = String(payload.model || '');
+      if (!selectedModel) {
+        openAiModel = '';
+        return send(res, 200, { state: openAiKeyState, models: openAiModels, model: null, defaultModel: openAiModels.includes(DEFAULT_OPENAI_MODEL) ? DEFAULT_OPENAI_MODEL : null });
+      }
+      if (!openAiModels.includes(selectedModel)) return send(res, 400, { error: 'Choose a model returned for this API key.' });
+      openAiModel = selectedModel;
+      return send(res, 200, { state: openAiKeyState, models: openAiModels, model: openAiModel, defaultModel: openAiModels.includes(DEFAULT_OPENAI_MODEL) ? DEFAULT_OPENAI_MODEL : null });
+    }
     if (req.method === 'POST' && url.pathname === '/api/coach') {
-      const openAiKey = process.env.OPENAI_API_KEY;
-      if (!openAiKey) return send(res, 503, { error: 'AI coaching is not configured. Set OPENAI_API_KEY in the environment, then restart the app.' });
+      if (openAiKeyState !== 'valid' || !openAiKey) {
+        const message = openAiKeyState === 'invalid'
+          ? 'Your OpenAI API key is invalid. Update it in Settings to use the AI coach.'
+          : 'Add and validate an OpenAI API key in Settings to use the AI coach.';
+        return send(res, 503, { error: message });
+      }
+      if (!openAiModel) return send(res, 503, { error: 'Choose an OpenAI model in Settings before using the AI coach.' });
       const payload = await readJson(req);
       if (!payload.activity || typeof payload.activity !== 'object') return send(res, 400, { error: 'Activity details are missing.' });
-      const model = process.env.OPENAI_MODEL || 'gpt-6.3-astra';
+      const model = openAiModel;
       const activityData = removePersonalIdentifiers(payload.activity);
       const response = await fetch('https://api.openai.com/v1/responses', {
         method: 'POST',

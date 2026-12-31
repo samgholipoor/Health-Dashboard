@@ -4,7 +4,7 @@ import {
   Activity, ArrowDownToLine, ArrowRight, BarChart3, CalendarDays, Check, ChevronDown,
   ChevronLeft, ChevronRight, CircleHelp, Clipboard, Clock3, Droplets, Footprints, Gauge,
   Heart, LayoutDashboard, LogOut, MapPin, Moon, Route, Search, ShieldCheck, Sparkles, Timer,
-  UserRound, Weight, X,
+  Settings as SettingsIcon, UserRound, Weight, X,
 } from 'lucide-react';
 import './styles.css';
 
@@ -22,6 +22,7 @@ const groups = [
   { id: 'nutrition', label: 'Nutrition', icon: Droplets },
   { id: 'women', label: "Women's health", icon: Sparkles },
   { id: 'profile', label: 'Profile', icon: UserRound },
+  { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ];
 
 const endpoints = [
@@ -89,8 +90,12 @@ function App() {
   const [loginError, setLoginError] = useState('');
   const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
+  const [coachStatus, setCoachStatus] = useState({ state: 'checking' });
 
-  useEffect(() => { api('/api/status').then((x) => setConnected(x.connected)).catch(() => {}).finally(() => setChecking(false)); }, []);
+  useEffect(() => {
+    api('/api/status').then((x) => setConnected(x.connected)).catch(() => {}).finally(() => setChecking(false));
+    api('/api/coach/status').then(setCoachStatus).catch(() => setCoachStatus({ state: 'unavailable', message: 'Could not reach the local AI settings service.' }));
+  }, []);
   async function connect(event) {
     event.preventDefault(); setBusy(true); setLoginError('');
     try { await api('/api/connect', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apiKey }) }); setApiKey(''); setConnected(true); }
@@ -110,13 +115,63 @@ function App() {
       <div className="sidebar-bottom"><div className="secure-card"><span className="secure-icon"><ShieldCheck size={17} /></span><div><b>Private by design</b><p>Your key stays on this device.</p></div></div><button className="nav-item logout" onClick={disconnect}><LogOut size={17} /><span>Disconnect Garmin</span></button><div className="version">PERSONAL GARMIN CONNECT API</div></div>
     </aside>
     <main className="main-area">
-      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{selectedGroup?.label}</b></div><div className="top-actions"><span className="connected-pill"><i /> Connected</span><span className="avatar">F</span></div></header>
+      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{selectedGroup?.label}</b></div><div className="top-actions"><CoachHeaderAlert status={coachStatus} onClick={() => setSection('settings')}/><span className="connected-pill"><i /> Connected</span><span className="avatar">F</span></div></header>
       <div className="content-wrap">
-        {section === 'overview' ? <Overview onNotice={setNotice} /> : section === 'activity' ? <ActivitySection onNotice={setNotice} /> : <EndpointSection group={selectedGroup} onNotice={setNotice} search={search} setSearch={setSearch} />}
+        {section === 'overview' ? <Overview onNotice={setNotice} /> : section === 'activity' ? <ActivitySection onNotice={setNotice} /> : section === 'settings' ? <SettingsPage status={coachStatus} setStatus={setCoachStatus} /> : <EndpointSection group={selectedGroup} onNotice={setNotice} search={search} setSearch={setSearch} />}
       </div>
     </main>
     {notice && <div className="toast" role="status"><Check size={16} />{notice}<button onClick={() => setNotice('')}><X size={14} /></button></div>}
   </div>;
+}
+
+function CoachHeaderAlert({ status, onClick }) {
+  if (!status || status.state === 'checking') return null;
+  if (status.state === 'valid' && status.model) return <span className="coach-header-ready"><i/> AI coach ready</span>;
+  const label = status.state === 'valid'
+    ? 'Choose an available model in Settings'
+    : status.state === 'invalid'
+    ? 'OpenAI key invalid · Update in Settings'
+    : status.state === 'unavailable'
+      ? 'Could not validate AI key · Check Settings'
+      : 'AI coach off · Add an OpenAI key in Settings';
+  return <button className={`coach-header-alert ${status.state === 'invalid' ? 'invalid' : ''}`} onClick={onClick}><CircleHelp size={13}/><span>{label}</span></button>;
+}
+
+function SettingsPage({ status, setStatus }) {
+  const [apiKey, setApiKey] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [savingModel, setSavingModel] = useState(false);
+  const [error, setError] = useState('');
+  async function saveKey(keyToSave) {
+    setSaving(true); setError('');
+    try { setStatus(await api('/api/coach/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: keyToSave }) })); setApiKey(''); }
+    catch (e) { setError(e.message); }
+    finally { setSaving(false); }
+  }
+  async function save(event) { event.preventDefault(); await saveKey(apiKey); }
+  async function chooseModel(event) {
+    const model = event.target.value;
+    setSavingModel(true); setError('');
+    try { setStatus(await api('/api/coach/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) })); }
+    catch (e) { setError(e.message); }
+    finally { setSavingModel(false); }
+  }
+  const stateText = status.state === 'valid' && status.model ? 'Your OpenAI API key is valid. The AI coach is ready.'
+    : status.state === 'valid' ? 'Your OpenAI API key is valid. Choose a model to enable coaching.'
+    : status.state === 'invalid' ? status.message || 'OpenAI rejected this API key. Enter a valid key.'
+      : status.state === 'unavailable' ? status.message || 'The key could not be checked. Try again.'
+        : status.state === 'checking' || status.state === 'unvalidated' ? 'Checking the OpenAI API key…'
+          : 'No OpenAI API key is saved. The AI coach is off.';
+  return <>
+    <div className="page-heading settings-heading"><div><div className="eyebrow">PREFERENCES / AI COACH</div><h1>Settings</h1><p>Configure the API key used to analyze your running activities.</p></div></div>
+    <div className="settings-layout"><section className="panel settings-card"><div className="settings-card-head"><div><div className="panel-kicker">OPENAI CONNECTION</div><h2>AI running coach</h2></div><span className={`settings-state-chip ${status.state}`}>{status.state === 'valid' ? <><Check size={13}/> Valid</> : status.state === 'invalid' ? <><X size={13}/> Invalid</> : status.state === 'unavailable' ? <><CircleHelp size={13}/> Check failed</> : <><CircleHelp size={13}/> Not configured</>}</span></div>
+      <p className="settings-description">Enter an OpenAI API key to receive coaching feedback when you open a running activity. The app validates it before enabling analysis.</p>
+      <form className="settings-form" onSubmit={save}><label htmlFor="openai-key">OpenAI API key</label><div className="settings-key-input"><ShieldCheck size={16}/><input id="openai-key" type="password" autoComplete="new-password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Paste your OpenAI API key"/><span>HIDDEN</span></div><div className="settings-key-hint">Keys are never shown again after saving. Enter a new key to replace the current one.</div>{error && <div className="error-box settings-error">{error}</div>}<div className="settings-buttons"><button className="primary-button" disabled={saving || !apiKey.trim()}>{saving ? <><span className="spinner"/> Validating…</> : <>Save &amp; validate <ArrowRight size={15}/></>}</button>{status.state !== 'missing' && <button className="remove-key-button" type="button" disabled={saving} onClick={() => saveKey('')}>Remove key</button>}</div></form>
+      <div className={`settings-result ${status.state}`}><span className="settings-result-icon">{status.state === 'valid' ? <Check size={15}/> : status.state === 'invalid' ? <X size={15}/> : <CircleHelp size={15}/>}</span><span>{stateText}</span></div>
+      {status.state === 'valid' && <div className="model-picker"><label htmlFor="openai-model">Available models for this key</label><select id="openai-model" value={status.model || ''} onChange={chooseModel} disabled={savingModel}><option value="">Choose a model</option>{(status.models || []).map((model) => <option value={model} key={model}>{model}{model === status.defaultModel ? ' · default' : ''}</option>)}</select><small>{status.defaultModel ? `${status.defaultModel} is selected by default when available.` : 'The default model is not available to this key; choose one from the list.'}</small>{savingModel && <span className="model-saving"><span className="spinner dark"/> Saving model…</span>}</div>}
+      {error && status.state === 'valid' && <div className="error-box settings-error">{error}</div>}
+    </section><aside className="panel settings-info"><div className="settings-info-icon"><ShieldCheck size={18}/></div><div className="panel-kicker">KEY HANDLING</div><h2>Kept on this device.</h2><p>The API key is sent to the local Node server for validation and kept in server memory. It is not stored in browser storage or written to disk. Restarting the server clears it.</p>{status.state === 'valid' && status.model && <><div className="settings-info-rule"/><p className="settings-model">SELECTED MODEL<b>{status.model}</b></p></>}<p className="settings-small">OpenAI API usage may be billed separately from ChatGPT.</p></aside></div>
+  </>;
 }
 
 function Login({ apiKey, setApiKey, connect, busy, error }) {

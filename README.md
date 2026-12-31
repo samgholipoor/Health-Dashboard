@@ -16,14 +16,14 @@ The overview loads daily summaries, sleep, HRV, Body Battery, weight, and activi
 
 ## AI running coach
 
-When you open a running activity, the local server sends its Garmin activity summary, splits, and workout details to the OpenAI Responses API and displays a coaching interpretation. To enable it, set an OpenAI API key in the shell before starting the app:
+When you open a running activity, the local server sends its Garmin activity summary, splits, and workout details to the OpenAI Responses API and displays a coaching interpretation. Enter or replace the OpenAI API key in the app’s **Settings** tab. The app validates it before enabling analysis. You can also preconfigure the key in the shell before starting the app:
 
 ```bash
 export OPENAI_API_KEY="your_openai_api_key"
 npm run dev
 ```
 
-The default model is `gpt-6.3-astra`; set `OPENAI_MODEL` to use a different model available to your API project. The request sets `store: false`. OpenAI API billing is separate from ChatGPT, and platform abuse-monitoring rules still apply.
+After validation, Settings loads the models available to that API key. It selects `gpt-6.3-astra` by default when the account can use it; otherwise choose an available model in the selector. No model name or list is shown before a key validates. The key is kept in server memory and is cleared when the server restarts unless supplied through the environment. The request sets `store: false`. OpenAI API billing is separate from ChatGPT, and platform abuse-monitoring rules still apply.
 
 ## Garmin API
 
