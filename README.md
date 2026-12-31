@@ -16,16 +16,11 @@ The overview loads daily summaries, sleep, HRV, Body Battery, weight, and activi
 
 ## AI running coach
 
-When you open a running activity, the local server sends its Garmin activity summary, splits, and workout details to the OpenAI Responses API and displays a coaching interpretation. Enter or replace the OpenAI API key in the app’s **Settings** tab. The app validates it before enabling analysis. You can also preconfigure the key in the shell before starting the app:
-
-```bash
-export OPENAI_API_KEY="your_openai_api_key"
-npm run dev
-```
+When you open a running activity, the local server sends its Garmin activity summary, splits, and workout details to the OpenAI Responses API and displays a coaching interpretation. Enter or replace the OpenAI API key in the app’s **Settings** tab. The app validates it before enabling analysis. The key is accepted only through this form; the app does not read it from an environment variable.
 
 After validation, Settings loads the model catalog returned by OpenAI for that API key. The searchable selector filters those model IDs. It selects `gpt-6.3-astra` by default when it appears in the catalog; otherwise choose a listed model. No model name or list is shown before a key validates. OpenAI describes `GET /v1/models` as listing models available to the organization, so this catalog is not guaranteed to reflect a project-specific model allow-list. Reading that allow-list uses a separate Admin API endpoint and requires an Admin API key and project ID.
 
-The OpenAI key is kept in server memory and is cleared when the server restarts unless supplied through the environment. Run analysis sends the selected model with `store: false`; OpenAI platform abuse-monitoring rules still apply. OpenAI API billing and credits are separate from ChatGPT. A `429` stating that no credits remain means the API organization used by the key needs available API credits before analysis can continue. See [OpenAI billing](https://help.openai.com/en/articles/9039756-managing-billing-for-chatgpt-and-the-api-platform) and [API error codes](https://developers.openai.com/api/docs/guides/error-codes).
+The OpenAI key is kept in server memory and is cleared when the server restarts. Run analysis sends the selected model with `store: false`; OpenAI platform abuse-monitoring rules still apply. OpenAI API billing and credits are separate from ChatGPT. A `429` stating that no credits remain means the API organization used by the key needs available API credits before analysis can continue. See [OpenAI billing](https://help.openai.com/en/articles/9039756/managing-billing-for-chatgpt-and-the-api-platform) and [API error codes](https://developers.openai.com/api/docs/guides/error-codes).
 
 ## Garmin API
 
