@@ -142,20 +142,22 @@ function SettingsPage({ status, setStatus }) {
   const [saving, setSaving] = useState(false);
   const [savingModel, setSavingModel] = useState(false);
   const [error, setError] = useState('');
+  const [modelSearch, setModelSearch] = useState('');
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
   async function saveKey(keyToSave) {
     setSaving(true); setError('');
-    try { setStatus(await api('/api/coach/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: keyToSave }) })); setApiKey(''); }
+    try { setStatus(await api('/api/coach/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ apiKey: keyToSave }) })); setApiKey(''); setModelSearch(''); setModelPickerOpen(false); }
     catch (e) { setError(e.message); }
     finally { setSaving(false); }
   }
   async function save(event) { event.preventDefault(); await saveKey(apiKey); }
-  async function chooseModel(event) {
-    const model = event.target.value;
+  async function chooseModel(model) {
     setSavingModel(true); setError('');
-    try { setStatus(await api('/api/coach/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) })); }
+    try { setStatus(await api('/api/coach/model', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) })); setModelSearch(''); setModelPickerOpen(false); }
     catch (e) { setError(e.message); }
     finally { setSavingModel(false); }
   }
+  const filteredModels = (status.models || []).filter((model) => model.toLowerCase().includes(modelSearch.trim().toLowerCase()));
   const stateText = status.state === 'valid' && status.model ? 'Your OpenAI API key is valid. The AI coach is ready.'
     : status.state === 'valid' ? 'Your OpenAI API key is valid. Choose a model to enable coaching.'
     : status.state === 'invalid' ? status.message || 'OpenAI rejected this API key. Enter a valid key.'
@@ -168,7 +170,7 @@ function SettingsPage({ status, setStatus }) {
       <p className="settings-description">Enter an OpenAI API key to receive coaching feedback when you open a running activity. The app validates it before enabling analysis.</p>
       <form className="settings-form" onSubmit={save}><label htmlFor="openai-key">OpenAI API key</label><div className="settings-key-input"><ShieldCheck size={16}/><input id="openai-key" type="password" autoComplete="new-password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Paste your OpenAI API key"/><span>HIDDEN</span></div><div className="settings-key-hint">Keys are never shown again after saving. Enter a new key to replace the current one.</div>{error && <div className="error-box settings-error">{error}</div>}<div className="settings-buttons"><button className="primary-button" disabled={saving || !apiKey.trim()}>{saving ? <><span className="spinner"/> Validating…</> : <>Save &amp; validate <ArrowRight size={15}/></>}</button>{status.state !== 'missing' && <button className="remove-key-button" type="button" disabled={saving} onClick={() => saveKey('')}>Remove key</button>}</div></form>
       <div className={`settings-result ${status.state}`}><span className="settings-result-icon">{status.state === 'valid' ? <Check size={15}/> : status.state === 'invalid' ? <X size={15}/> : <CircleHelp size={15}/>}</span><span>{stateText}</span></div>
-      {status.state === 'valid' && <div className="model-picker"><label htmlFor="openai-model">Available models for this key</label><select id="openai-model" value={status.model || ''} onChange={chooseModel} disabled={savingModel}><option value="">Choose a model</option>{(status.models || []).map((model) => <option value={model} key={model}>{model}{model === status.defaultModel ? ' · default' : ''}</option>)}</select><small>{status.defaultModel ? `${status.defaultModel} is selected by default when available.` : 'The default model is not available to this key; choose one from the list.'}</small>{savingModel && <span className="model-saving"><span className="spinner dark"/> Saving model…</span>}</div>}
+      {status.state === 'valid' && <div className="model-picker"><label htmlFor="openai-model-search">Available models for this key</label><div className="model-combobox"><Search size={15}/><input id="openai-model-search" role="combobox" aria-expanded={modelPickerOpen} aria-controls="openai-model-options" aria-autocomplete="list" value={modelSearch} disabled={savingModel} placeholder={status.model ? `Selected: ${status.model}` : 'Search available models'} onFocus={() => setModelPickerOpen(true)} onBlur={() => setTimeout(() => setModelPickerOpen(false), 120)} onChange={(event) => { setModelSearch(event.target.value); setModelPickerOpen(true); }} onKeyDown={(event) => { if (event.key === 'Escape') setModelPickerOpen(false); if (event.key === 'Enter' && filteredModels.length) { event.preventDefault(); chooseModel(filteredModels[0]); } }}/><ChevronDown size={14} className={modelPickerOpen ? 'model-chevron open' : 'model-chevron'}/></div>{modelPickerOpen && <div id="openai-model-options" className="model-options" role="listbox">{filteredModels.length ? filteredModels.slice(0, 100).map((model) => <button type="button" role="option" aria-selected={status.model === model} className={status.model === model ? 'model-option selected' : 'model-option'} key={model} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseModel(model)}><span>{model}</span>{model === status.defaultModel && <small>DEFAULT</small>}{status.model === model && <Check size={14}/>}</button>) : <div className="model-no-results">No models match “{modelSearch}”.</div>}</div>}<small>{status.defaultModel ? `${status.defaultModel} is selected by default when available.` : 'The default model is not available to this key; choose one from the list.'}</small>{savingModel && <span className="model-saving"><span className="spinner dark"/> Saving model…</span>}</div>}
       {error && status.state === 'valid' && <div className="error-box settings-error">{error}</div>}
     </section><aside className="panel settings-info"><div className="settings-info-icon"><ShieldCheck size={18}/></div><div className="panel-kicker">KEY HANDLING</div><h2>Kept on this device.</h2><p>The API key is sent to the local Node server for validation and kept in server memory. It is not stored in browser storage or written to disk. Restarting the server clears it.</p>{status.state === 'valid' && status.model && <><div className="settings-info-rule"/><p className="settings-model">SELECTED MODEL<b>{status.model}</b></p></>}<p className="settings-small">OpenAI API usage may be billed separately from ChatGPT.</p></aside></div>
   </>;
